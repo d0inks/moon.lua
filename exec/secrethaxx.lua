@@ -797,7 +797,13 @@ do --// UI Source
                     if type(Value) == "table" and Value.Key then
                         Config[Index] = {Key = tostring(Value.Key), Mode = Value.Mode}
                     elseif type(Value) == "table" and Value.Color then
-                        Config[Index] = {Color = "#" .. Value.HexValue, Alpha = Value.Alpha}
+                        local Animation = Value.Animation
+
+                        Config[Index] = {
+                            Color = "#" .. (Value.BaseHexValue or Value.HexValue),
+                            Alpha = Value.Alpha,
+                            Animation = Animation and Animation.Mode ~= "off" and {Mode = Animation.Mode, Speed = Animation.Speed, Color = "#" .. Animation.Color:ToHex()} or nil
+                        }
                     else
                         Config[Index] = Value
                     end
@@ -823,7 +829,7 @@ do --// UI Source
                         if type(Value) == "table" and Value.Key then
                             SetFunction(Value)
                         elseif type(Value) == "table" and Value.Color then
-                            SetFunction(Value.Color, Value.Alpha)
+                            SetFunction(Value.Color, Value.Alpha, Value.Animation)
                         else
                             SetFunction(Value)
                         end
@@ -1046,6 +1052,169 @@ do --// UI Source
         end
 
         do
+            local AnimatedPickers, AnimatedCount, AnimationConnection = { }, 0, nil
+            local AnimationModes = {"off", "rainbow", "pulse", "fade"}
+            local ValidModes = {off = true, rainbow = true, pulse = true, fade = true}
+            local TwoPi = math.pi * 2
+            local MinSpeed, MaxSpeed, DefaultSpeed = 0.05, 3, 0.5
+            local DefaultFade = Color3.fromRGB(255, 255, 255)
+            local ColorHeight, AnimationHeight, FadeHeight, TabHeight = 178, 76, 160, 22
+            local HueKeypoints = ColorSequence.new{
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 0, 0)),
+                ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 255, 0)),
+                ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0, 255, 0)),
+                ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 255, 255)),
+                ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0, 0, 255)),
+                ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255, 0, 255)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 0, 0))
+            }
+
+            local StepAnimation = function(DeltaTime)
+                for Picker in AnimatedPickers do
+                    Picker:Step(DeltaTime)
+                end
+            end
+
+            local SetAnimated = function(Picker, Bool)
+                if Bool then
+                    if not AnimatedPickers[Picker] then
+                        AnimatedPickers[Picker] = true
+                        AnimatedCount += 1
+                    end
+
+                    if not AnimationConnection then
+                        AnimationConnection = Library:Connect(RunService.RenderStepped, StepAnimation)
+                    end
+                elseif AnimatedPickers[Picker] then
+                    AnimatedPickers[Picker] = nil
+                    AnimatedCount -= 1
+
+                    if AnimatedCount == 0 and AnimationConnection then
+                        AnimationConnection:Disconnect()
+                        AnimationConnection = nil
+                    end
+                end
+            end
+
+            local MakeStrokes = function(Parent)
+                Library:Create("UIStroke", {
+                    Name = "\0",
+                    Parent = Parent,
+                    ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                    LineJoinMode = Enum.LineJoinMode.Miter,
+                    Color = Library.Theme["Outline 1"]
+                }):AddToTheme({Color = 'Outline 1'})
+
+                Library:Create("UIStroke", {
+                    Name = "\0",
+                    Parent = Parent,
+                    ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                    LineJoinMode = Enum.LineJoinMode.Miter,
+                    Color = Library.Theme["Outline 3"],
+                    BorderOffset = UDim.new(0, 1)
+                }):AddToTheme({Color = 'Outline 3'})
+            end
+
+            local MakeLabel = function(Parent, Text, Position, Font)
+                local Label = Library:Create("TextLabel", {
+                    Name = "\0",
+                    FontFace = Font or Library.Font,
+                    TextSize = Library.FontSize,
+                    Parent = Parent,
+                    TextColor3 = Library.Theme["Text"],
+                    Text = Text,
+                    Size = UDim2.new(0, 0, 0, 12),
+                    BackgroundTransparency = 1,
+                    Position = Position,
+                    BorderSizePixel = 0,
+                    AutomaticSize = Enum.AutomaticSize.X
+                }):AddToTheme({TextColor3 = 'Text'})
+
+                Library:Create("UIStroke", {
+                    Name = "\0",
+                    Parent = Label.Instance
+                })
+
+                return Label
+            end
+
+            local MakeButton = function(Parent, Fill, Text, Font, Position, Size)
+                local Button = Library:Create("TextButton", {
+                    Name = "\0",
+                    FontFace = Library.Font,
+                    TextSize = Library.FontSize,
+                    Parent = Parent,
+                    TextColor3 = Color3.fromRGB(0, 0, 0),
+                    Text = "",
+                    AutoButtonColor = false,
+                    Position = Position,
+                    Size = Size,
+                    BorderSizePixel = 0,
+                    BackgroundColor3 = Library.Theme[Fill]
+                }):AddToTheme({BackgroundColor3 = Fill})
+
+                MakeStrokes(Button.Instance)
+
+                local Label = MakeLabel(Button.Instance, Text, UDim2.new(0.5, 0, 0.5, -1), Font)
+                Label.Instance.AnchorPoint = Vector2.new(0.5, 0.5)
+                Label:ChangeItemTheme({TextColor3 = 'Inactive Text'})
+                Label.Instance.TextColor3 = Library.Theme["Inactive Text"]
+
+                return Button, Label
+            end
+
+            local MakeGradientFrame = function(Parent, Rotation, Color)
+                local Frame = Library:Create("Frame", {
+                    Name = "\0",
+                    Parent = Parent,
+                    Size = UDim2.new(1, 0, 1, 0),
+                    BackgroundColor3 = Color,
+                    BorderSizePixel = 0
+                })
+
+                Library:Create("UIGradient", {
+                    Name = "\0",
+                    Parent = Frame.Instance,
+                    Rotation = Rotation,
+                    Transparency = NumberSequence.new{
+                        NumberSequenceKeypoint.new(0, 1),
+                        NumberSequenceKeypoint.new(1, 0)
+                    }
+                })
+
+                return Frame
+            end
+
+            local BindDrag = function(Item, OnMove)
+                local Sliding = false
+                local Changed
+
+                Item:Connect("InputBegan", function(Input)
+                    if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+                        Sliding = true
+                        OnMove(Input)
+
+                        if Changed then
+                            return
+                        end
+
+                        Changed = Input.Changed:Connect(function()
+                            if Input.UserInputState == Enum.UserInputState.End then
+                                Sliding = false
+                                Changed:Disconnect()
+                                Changed = nil
+                            end
+                        end)
+                    end
+                end)
+
+                Library:Connect(UserInputService.InputChanged, function(Input)
+                    if Sliding and (Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch) then
+                        OnMove(Input)
+                    end
+                end)
+            end
+
             Library.CreateColorpicker = function(Self, Data)
                 local Colorpicker = {
                     Hue = 0,
@@ -1055,13 +1224,25 @@ do --// UI Source
                     Alpha = 0,
 
                     Color = Color3.fromRGB(255, 255, 255),
+                    Display = Color3.fromRGB(255, 255, 255),
                     HexValue = "#FFFFFF",
+
+                    Animation = {
+                        Mode = "off",
+                        Speed = DefaultSpeed,
+                        Color = DefaultFade
+                    },
+                    Tab = "color",
 
                     Flag = Data.Flag,
                     IsOpen = false,
 
                     Items = { }
                 }
+
+                local Animation = Colorpicker.Animation
+                local Phase, CallbackClock, Entry = 0, 0, nil
+                local FadeHue, FadeSaturation, FadeValue = 0, 0, 1
 
                 local Items = { } do
                     Items["ColorpickerButton"] = Library:Create("TextButton", {
@@ -1104,14 +1285,23 @@ do --// UI Source
                         Text = "",
                         AutoButtonColor = false,
                         Position = UDim2.new(0, 1011, 0, 100),
-                        Size = UDim2.new(0, 204, 0, 178),
+                        Size = UDim2.new(0, 204, 0, ColorHeight + TabHeight),
                         BorderSizePixel = 0,
                         BackgroundColor3 = Library.Theme["Background"]
                     }):AddToTheme({BackgroundColor3 = 'Background'})
 
-                    Items["CurrentColor"] = Library:Create("Frame", {
+                    Items["ColorPage"] = Library:Create("Frame", {
                         Name = "\0",
                         Parent = Items["ColorpickerWindow"].Instance,
+                        BackgroundTransparency = 1,
+                        Position = UDim2.new(0, 0, 0, TabHeight),
+                        Size = UDim2.new(1, 0, 0, ColorHeight),
+                        BorderSizePixel = 0
+                    })
+
+                    Items["CurrentColor"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["ColorPage"].Instance,
                         AnchorPoint = Vector2.new(0, 1),
                         Position = UDim2.new(0, 8, 1, -8),
                         Size = UDim2.new(0, 14, 0, 14),
@@ -1136,7 +1326,7 @@ do --// UI Source
                         Name = "\0",
                         FontFace = Library.Font,
                         TextSize = Library.FontSize,
-                        Parent = Items["ColorpickerWindow"].Instance,
+                        Parent = Items["ColorPage"].Instance,
                         TextColor3 = Color3.fromRGB(0, 0, 0),
                         Text = "",
                         AutoButtonColor = false,
@@ -1181,7 +1371,7 @@ do --// UI Source
                         Name = "\0",
                         FontFace = Library.Font,
                         TextSize = Library.FontSize,
-                        Parent = Items["ColorpickerWindow"].Instance,
+                        Parent = Items["ColorPage"].Instance,
                         TextColor3 = Color3.fromRGB(0, 0, 0),
                         Text = "",
                         AutoButtonColor = false,
@@ -1233,7 +1423,7 @@ do --// UI Source
                         Name = "\0",
                         FontFace = Library.Font,
                         TextSize = Library.FontSize,
-                        Parent = Items["ColorpickerWindow"].Instance,
+                        Parent = Items["ColorPage"].Instance,
                         TextColor3 = Color3.fromRGB(0, 0, 0),
                         Text = "",
                         AutoButtonColor = false,
@@ -1311,6 +1501,180 @@ do --// UI Source
                         BorderOffset = UDim.new(0, 1)
                     }):AddToTheme({Color = 'Outline 3'})
 
+                    Items["Tabs"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["ColorpickerWindow"].Instance,
+                        BackgroundTransparency = 1,
+                        Position = UDim2.new(0, 8, 0, 6),
+                        Size = UDim2.new(1, -16, 0, 16),
+                        BorderSizePixel = 0
+                    })
+
+                    Library:Create("UIListLayout", {
+                        Name = "\0",
+                        Parent = Items["Tabs"].Instance,
+                        FillDirection = Enum.FillDirection.Horizontal,
+                        Padding = UDim.new(0, 4),
+                        SortOrder = Enum.SortOrder.LayoutOrder
+                    })
+
+                    Items["ColorTab"], Items["ColorTabText"] = MakeButton(Items["Tabs"].Instance, "Inline", "color", Library.BoldFont, nil, UDim2.new(0, 46, 1, 0))
+                    Items["AnimationTab"], Items["AnimationTabText"] = MakeButton(Items["Tabs"].Instance, "Inline", "animation", Library.BoldFont, nil, UDim2.new(0, 68, 1, 0))
+
+                    Items["AnimationPage"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["ColorpickerWindow"].Instance,
+                        Visible = false,
+                        BackgroundTransparency = 1,
+                        Position = UDim2.new(0, 0, 0, TabHeight),
+                        Size = UDim2.new(1, 0, 1, -TabHeight),
+                        BorderSizePixel = 0
+                    })
+
+                    MakeLabel(Items["AnimationPage"].Instance, "mode", UDim2.new(0, 8, 0, 8))
+
+                    Items["ModeRow"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["AnimationPage"].Instance,
+                        BackgroundTransparency = 1,
+                        Position = UDim2.new(0, 8, 0, 22),
+                        Size = UDim2.new(1, -16, 0, 18),
+                        BorderSizePixel = 0
+                    })
+
+                    Library:Create("UIListLayout", {
+                        Name = "\0",
+                        Parent = Items["ModeRow"].Instance,
+                        FillDirection = Enum.FillDirection.Horizontal,
+                        Padding = UDim.new(0, 3),
+                        SortOrder = Enum.SortOrder.LayoutOrder
+                    })
+
+                    Items["ModeButtons"], Items["ModeTexts"] = { }, { }
+
+                    for Index, Mode in AnimationModes do
+                        Items["ModeButtons"][Mode], Items["ModeTexts"][Mode] = MakeButton(Items["ModeRow"].Instance, "Content", Mode, Library.Font, nil, UDim2.new(0.25, -3, 1, 0))
+                    end
+
+                    MakeLabel(Items["AnimationPage"].Instance, "speed", UDim2.new(0, 8, 0, 46))
+
+                    Items["SpeedTrack"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["AnimationPage"].Instance,
+                        Position = UDim2.new(0, 8, 0, 63),
+                        Size = UDim2.new(1, -16, 0, 3),
+                        BorderSizePixel = 0,
+                        BackgroundColor3 = Library.Theme["Content"]
+                    }):AddToTheme({BackgroundColor3 = 'Content'})
+
+                    MakeStrokes(Items["SpeedTrack"].Instance)
+
+                    Items["SpeedFill"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["SpeedTrack"].Instance,
+                        Size = UDim2.new(0.5, 0, 1, 0),
+                        BorderSizePixel = 0,
+                        BackgroundColor3 = Library.Theme["Accent"]
+                    }):AddToTheme({BackgroundColor3 = 'Accent'})
+
+                    Items["SpeedValue"] = MakeLabel(Items["AnimationPage"].Instance, "", UDim2.new(1, -8, 0, 46))
+                    Items["SpeedValue"].Instance.AnchorPoint = Vector2.new(1, 0)
+
+                    Items["SpeedHit"] = Library:Create("TextButton", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize,
+                        Parent = Items["AnimationPage"].Instance,
+                        TextColor3 = Color3.fromRGB(0, 0, 0),
+                        Text = "",
+                        AutoButtonColor = false,
+                        BackgroundTransparency = 1,
+                        Position = UDim2.new(0, 8, 0, 58),
+                        Size = UDim2.new(1, -16, 0, 12),
+                        BorderSizePixel = 0
+                    })
+
+                    Items["FadeHolder"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["AnimationPage"].Instance,
+                        Visible = false,
+                        BackgroundTransparency = 1,
+                        Size = UDim2.new(1, 0, 1, 0),
+                        BorderSizePixel = 0
+                    })
+
+                    MakeLabel(Items["FadeHolder"].Instance, "fade to", UDim2.new(0, 8, 0, 76))
+
+                    Items["FadeHue"] = Library:Create("TextButton", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize,
+                        Parent = Items["FadeHolder"].Instance,
+                        TextColor3 = Color3.fromRGB(0, 0, 0),
+                        Text = "",
+                        AutoButtonColor = false,
+                        Position = UDim2.new(0, 8, 0, 92),
+                        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                        Size = UDim2.new(0, 14, 0, 60),
+                        BorderSizePixel = 0
+                    })
+
+                    Library:Create("UIGradient", {
+                        Name = "\0",
+                        Parent = Items["FadeHue"].Instance,
+                        Rotation = 90,
+                        Color = HueKeypoints
+                    })
+
+                    Items["FadeHueDragger"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["FadeHue"].Instance,
+                        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                        Size = UDim2.new(1, 0, 0, 1),
+                        BorderSizePixel = 0
+                    })
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["FadeHueDragger"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Color3.fromRGB(6, 7, 7)
+                    })
+
+                    Items["FadePalette"] = Library:Create("TextButton", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize,
+                        Parent = Items["FadeHolder"].Instance,
+                        TextColor3 = Color3.fromRGB(0, 0, 0),
+                        Text = "",
+                        AutoButtonColor = false,
+                        Position = UDim2.new(0, 30, 0, 92),
+                        Size = UDim2.new(1, -38, 0, 60),
+                        BorderSizePixel = 0,
+                        BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+                    })
+
+                    MakeGradientFrame(Items["FadePalette"].Instance, 0, Color3.fromRGB(255, 255, 255))
+                    MakeGradientFrame(Items["FadePalette"].Instance, 90, Color3.fromRGB(0, 0, 0))
+
+                    Items["FadePaletteDragger"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["FadePalette"].Instance,
+                        Size = UDim2.new(0, 1, 0, 1),
+                        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                        BorderSizePixel = 0
+                    })
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["FadePaletteDragger"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Color3.fromRGB(6, 7, 7)
+                    })
+
                     Colorpicker.Items = Items
                 end
 
@@ -1325,15 +1689,28 @@ do --// UI Source
                     Colorpicker.Color = Color3.fromHSV(Hue, Saturation, Value)
                     Colorpicker.HexValue = Colorpicker.Color:ToHex()
 
-                    Items["ColorpickerButton"]:Tween({BackgroundColor3 = Colorpicker.Color})
+                    local Animating = Animation.Mode ~= "off"
+
+                    if Animating then
+                        Colorpicker:Compute()
+                        Items["ColorpickerButton"].Instance.BackgroundColor3 = Colorpicker.Display
+                    else
+                        Colorpicker.Display = Colorpicker.Color
+                        Items["ColorpickerButton"]:Tween({BackgroundColor3 = Colorpicker.Color})
+                    end
+
                     Items["Palette"]:Tween({BackgroundColor3 = Color3.fromHSV(Hue, 1, 1)})
 
-                    Flags[Colorpicker.Flag] = {
+                    Entry = {
                         Alpha = Colorpicker.Alpha,
-                        Color = Colorpicker.Color,
-                        HexValue = Colorpicker.HexValue,
-                        Transparency = 1 - Colorpicker.Alpha
+                        Color = Colorpicker.Display,
+                        HexValue = Animating and Colorpicker.Display:ToHex() or Colorpicker.HexValue,
+                        BaseHexValue = Colorpicker.HexValue,
+                        Transparency = 1 - Colorpicker.Alpha,
+                        Animation = Animation
                     }
+
+                    Flags[Colorpicker.Flag] = Entry
 
                     if not IsFromAlpha then
                         Items["Alpha"]:Tween({BackgroundColor3 = Colorpicker.Color})
@@ -1343,7 +1720,45 @@ do --// UI Source
                     Items["Checkers"]:Tween({ImageTransparency = 1 - Colorpicker.Alpha})
 
                     if Data.Callback then
-                        Library:SafeCall(Data.Callback, Colorpicker.Color, Colorpicker.Alpha)
+                        Library:SafeCall(Data.Callback, Colorpicker.Display, Colorpicker.Alpha)
+                    end
+                end
+
+                function Colorpicker:Compute()
+                    local Mode = Animation.Mode
+
+                    if Mode == "rainbow" then
+                        Colorpicker.Display = Color3.fromHSV((Colorpicker.Hue + Phase) % 1, Colorpicker.Saturation, Colorpicker.Value)
+                    elseif Mode == "pulse" then
+                        Colorpicker.Display = Color3.fromHSV(Colorpicker.Hue, Colorpicker.Saturation, Colorpicker.Value * (0.35 + 0.325 + 0.325 * math.cos(TwoPi * Phase)))
+                    elseif Mode == "fade" then
+                        Colorpicker.Display = Colorpicker.Color:Lerp(Animation.Color, 0.5 - 0.5 * math.cos(TwoPi * Phase))
+                    else
+                        Colorpicker.Display = Colorpicker.Color
+                    end
+                end
+
+                function Colorpicker:Step(DeltaTime)
+                    if not Entry then
+                        return
+                    end
+
+                    Phase = (Phase + DeltaTime * Animation.Speed) % 1
+                    Colorpicker:Compute()
+
+                    local Display = Colorpicker.Display
+                    Entry.Color = Display
+                    Items["ColorpickerButton"].Instance.BackgroundColor3 = Display
+
+                    CallbackClock += DeltaTime
+
+                    if CallbackClock >= 0.05 then
+                        CallbackClock = 0
+                        Entry.HexValue = Display:ToHex()
+
+                        if Data.Callback then
+                            Library:SafeCall(Data.Callback, Display, Colorpicker.Alpha)
+                        end
                     end
                 end
 
@@ -1488,6 +1903,143 @@ do --// UI Source
                     Colorpicker:Update()
                 end
 
+                local SyncSpeed = function()
+                    Items["SpeedFill"].Instance.Size = UDim2.new((Animation.Speed - MinSpeed) / (MaxSpeed - MinSpeed), 0, 1, 0)
+                    Items["SpeedValue"].Instance.Text = string.format("%.2f/s", Animation.Speed)
+                end
+
+                local SyncFade = function(Color)
+                    FadeHue, FadeSaturation, FadeValue = Color:ToHSV()
+
+                    Items["FadePalette"].Instance.BackgroundColor3 = Color3.fromHSV(FadeHue, 1, 1)
+                    Items["FadePaletteDragger"].Instance.Position = UDim2.new(math.clamp(1 - FadeSaturation, 0, 0.99), 0, math.clamp(1 - FadeValue, 0, 0.99), 0)
+                    Items["FadeHueDragger"].Instance.Position = UDim2.new(0, 0, math.clamp(FadeHue, 0, 0.99), 0)
+                end
+
+                local SyncModes = function()
+                    for Index, Mode in AnimationModes do
+                        local Token = Animation.Mode == Mode and "Accent" or "Inactive Text"
+
+                        Items["ModeTexts"][Mode]:ChangeItemTheme({TextColor3 = Token})
+                        Items["ModeTexts"][Mode]:Tween({TextColor3 = Library.Theme[Token]})
+                    end
+                end
+
+                local SyncTabs = function()
+                    for Index, Name in {"color", "animation"} do
+                        local Token = Colorpicker.Tab == Name and "Text" or "Inactive Text"
+                        local Text = Items[Name == "color" and "ColorTabText" or "AnimationTabText"]
+
+                        Text:ChangeItemTheme({TextColor3 = Token})
+                        Text:Tween({TextColor3 = Library.Theme[Token]})
+                    end
+                end
+
+                local Layout = function()
+                    local IsColor = Colorpicker.Tab == "color"
+                    local IsFade = Animation.Mode == "fade"
+
+                    Items["ColorPage"].Instance.Visible = IsColor
+                    Items["AnimationPage"].Instance.Visible = not IsColor
+                    Items["FadeHolder"].Instance.Visible = IsFade
+
+                    Items["ColorpickerWindow"]:Tween({Size = UDim2.new(0, 204, 0, TabHeight + (IsColor and ColorHeight or (IsFade and FadeHeight or AnimationHeight)))})
+                end
+
+                function Colorpicker:SetTab(Name)
+                    Colorpicker.Tab = Name == "animation" and "animation" or "color"
+
+                    SyncTabs()
+                    Layout()
+                end
+
+                function Colorpicker:SetAnimation(Mode, Speed, FadeColor)
+                    if type(FadeColor) == "string" then
+                        local Success, Result = pcall(Color3.fromHex, FadeColor)
+                        FadeColor = Success and Result or nil
+                    end
+
+                    Animation.Mode = ValidModes[Mode] and Mode or "off"
+                    Animation.Speed = math.clamp(tonumber(Speed) or DefaultSpeed, MinSpeed, MaxSpeed)
+                    Animation.Color = typeof(FadeColor) == "Color3" and FadeColor or DefaultFade
+
+                    Phase = 0
+                    CallbackClock = 0
+
+                    SyncSpeed()
+                    SyncFade(Animation.Color)
+                    SyncModes()
+                    Layout()
+
+                    Colorpicker:Update()
+                    SetAnimated(Colorpicker, Animation.Mode ~= "off")
+                end
+
+                SyncSpeed()
+                SyncFade(Animation.Color)
+                SyncModes()
+                SyncTabs()
+                Layout()
+
+                for Index, Name in {"color", "animation"} do
+                    local Tab = Items[Name == "color" and "ColorTab" or "AnimationTab"]
+
+                    Tab:Connect("MouseButton1Down", function()
+                        Colorpicker:SetTab(Name)
+                    end)
+                end
+
+                for Index, Mode in AnimationModes do
+                    local Button = Items["ModeButtons"][Mode]
+
+                    Button:Connect("MouseButton1Down", function()
+                        Colorpicker:SetAnimation(Mode, Animation.Speed, Animation.Color)
+                    end)
+
+                    Button:OnHover(function()
+                        Button:Tween({BackgroundColor3 = Library.Theme["Hovered Element"]})
+                    end, function()
+                        Button:Tween({BackgroundColor3 = Library.Theme["Content"]})
+                    end)
+                end
+
+                Items["SpeedHit"]:OnHover(function()
+                    Items["SpeedTrack"]:Tween({BackgroundColor3 = Library.Theme["Hovered Element"]})
+                end, function()
+                    Items["SpeedTrack"]:Tween({BackgroundColor3 = Library.Theme["Content"]})
+                end)
+
+                BindDrag(Items["SpeedHit"], function(Input)
+                    local Track = Items["SpeedTrack"].Instance
+                    local X = math.clamp((Input.Position.X - Track.AbsolutePosition.X) / Track.AbsoluteSize.X, 0, 1)
+
+                    Animation.Speed = math.clamp(math.floor((MinSpeed + (MaxSpeed - MinSpeed) * X) * 20 + 0.5) / 20, MinSpeed, MaxSpeed)
+                    SyncSpeed()
+                end)
+
+                BindDrag(Items["FadePalette"], function(Input)
+                    local Palette = Items["FadePalette"].Instance
+                    local X = math.clamp((Input.Position.X - Palette.AbsolutePosition.X) / Palette.AbsoluteSize.X, 0, 1)
+                    local Y = math.clamp((Input.Position.Y - Palette.AbsolutePosition.Y) / Palette.AbsoluteSize.Y, 0, 1)
+
+                    FadeSaturation = 1 - X
+                    FadeValue = 1 - Y
+
+                    Items["FadePaletteDragger"].Instance.Position = UDim2.new(math.min(X, 0.99), 0, math.min(Y, 0.99), 0)
+                    Animation.Color = Color3.fromHSV(FadeHue, FadeSaturation, FadeValue)
+                end)
+
+                BindDrag(Items["FadeHue"], function(Input)
+                    local Bar = Items["FadeHue"].Instance
+                    local Y = math.clamp((Input.Position.Y - Bar.AbsolutePosition.Y) / Bar.AbsoluteSize.Y, 0, 1)
+
+                    FadeHue = Y
+
+                    Items["FadeHueDragger"].Instance.Position = UDim2.new(0, 0, math.min(Y, 0.99), 0)
+                    Items["FadePalette"].Instance.BackgroundColor3 = Color3.fromHSV(FadeHue, 1, 1)
+                    Animation.Color = Color3.fromHSV(FadeHue, FadeSaturation, FadeValue)
+                end)
+
                 Items["ColorpickerButton"]:Connect("MouseButton1Down", function()
                     Colorpicker:SetOpen(not Colorpicker.IsOpen)
                 end)
@@ -1583,12 +2135,161 @@ do --// UI Source
                     end
                 end)
 
+                local ContextMenu = Library:Create("TextButton", {
+                    Name = "\0",
+                    FontFace = Library.Font,
+                    TextSize = Library.FontSize,
+                    Parent = Library.UnusedHolder.Instance,
+                    Visible = false,
+                    TextColor3 = Color3.fromRGB(0, 0, 0),
+                    Text = "",
+                    AutoButtonColor = false,
+                    Size = UDim2.new(0, 70, 0, 0),
+                    BorderSizePixel = 0,
+                    AutomaticSize = Enum.AutomaticSize.Y,
+                    BackgroundColor3 = Library.Theme["Background"]
+                }):AddToTheme({BackgroundColor3 = 'Background'})
+                Items["ContextMenu"] = ContextMenu
+
+                Library:Create("UIStroke", {
+                    Name = "\0",
+                    Parent = ContextMenu.Instance,
+                    ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                    LineJoinMode = Enum.LineJoinMode.Miter,
+                    Color = Library.Theme["Outline 3"],
+                    BorderOffset = UDim.new(0, 1)
+                }):AddToTheme({Color = 'Outline 3'})
+
+                Library:Create("UIStroke", {
+                    Name = "\0",
+                    Parent = ContextMenu.Instance,
+                    ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                    LineJoinMode = Enum.LineJoinMode.Miter,
+                    Color = Library.Theme["Outline 1"]
+                }):AddToTheme({Color = 'Outline 1'})
+
+                Library:Create("UIPadding", {
+                    Name = "\0",
+                    Parent = ContextMenu.Instance,
+                    PaddingTop = UDim.new(0, 6),
+                    PaddingBottom = UDim.new(0, 6),
+                    PaddingRight = UDim.new(0, 6),
+                    PaddingLeft = UDim.new(0, 6)
+                })
+
+                Library:Create("UIListLayout", {
+                    Name = "\0",
+                    Parent = ContextMenu.Instance,
+                    Padding = UDim.new(0, 5),
+                    SortOrder = Enum.SortOrder.LayoutOrder
+                })
+
+                local ContextOpen = false
+
+                local SetContextOpen = function(Bool)
+                    if ContextOpen == Bool then
+                        return
+                    end
+
+                    ContextOpen = Bool
+
+                    local Base = ColorpickerButton.AbsolutePosition
+                    local Below = Base.Y + ColorpickerButton.AbsoluteSize.Y + GuiInset
+
+                    if Bool then
+                        ContextMenu.Instance.Position = UDim2.new(0, Base.X, 0, Below)
+                        ContextMenu.Instance.Parent = Library.Holder.Instance
+                        ContextMenu:Tween({Position = UDim2.new(0, Base.X, 0, Below + 6)})
+                        ContextMenu:FadeDescendants(true)
+                    else
+                        ContextMenu:Tween({Position = UDim2.new(0, Base.X, 0, Below)})
+                        ContextMenu:FadeDescendants(false, function()
+                            if not ContextOpen then
+                                ContextMenu.Instance.Parent = Library.UnusedHolder.Instance
+                            end
+                        end)
+                    end
+
+                    local Descendants = ContextMenu.Instance:GetDescendants()
+                    table.insert(Descendants, ContextMenu.Instance)
+
+                    for Index, Value in Descendants do
+                        if not Value.ClassName:find("UI") then
+                            Value.ZIndex = Bool and Library.ZIndexOrder.ColorpickerWindow + 2 or 1
+                        end
+                    end
+                end
+
+                for Index, Name in {"Copy", "Paste"} do
+                    local Option = Library:Create("TextButton", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize,
+                        Parent = ContextMenu.Instance,
+                        TextColor3 = Library.Theme["Inactive Text"],
+                        Text = Name,
+                        AutoButtonColor = false,
+                        BackgroundTransparency = 1,
+                        Size = UDim2.new(1, 0, 0, 12),
+                        TextXAlignment = Enum.TextXAlignment.Left,
+                        BorderSizePixel = 0,
+                        LayoutOrder = Index
+                    }):AddToTheme({TextColor3 = 'Inactive Text'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Option.Instance
+                    })
+
+                    Option:OnHover(function()
+                        Option:Tween({TextColor3 = Library.Theme.Text})
+                    end, function()
+                        Option:Tween({TextColor3 = Library.Theme["Inactive Text"]})
+                    end)
+
+                    Option:Connect("MouseButton1Down", function()
+                        if Name == "Copy" then
+                            Library.ColorClipboard = {Color = Colorpicker.Color, Alpha = Colorpicker.Alpha}
+                        elseif Library.ColorClipboard then
+                            Colorpicker:Set(Library.ColorClipboard.Color, Library.ColorClipboard.Alpha)
+                        end
+
+                        SetContextOpen(false)
+                    end)
+                end
+
+                Items["ColorpickerButton"]:Connect("MouseButton2Down", function()
+                    SetContextOpen(not ContextOpen)
+                end)
+
+                Library:Connect(UserInputService.InputBegan, function(Input)
+                    if not ContextOpen then
+                        return
+                    end
+
+                    if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.MouseButton2 or Input.UserInputType == Enum.UserInputType.Touch then
+                        if ContextMenu:IsMouseOverFrame() or Items["ColorpickerButton"]:IsMouseOverFrame() then
+                            return
+                        end
+
+                        SetContextOpen(false)
+                    end
+                end)
+
+                Colorpicker.SetContextOpen = SetContextOpen
+
                 if Data.Default then
                     Colorpicker:Set(Data.Default, Data.Alpha)
                 end
 
-                SetFlags[Colorpicker.Flag] = function(Value, Alpha)
+                SetFlags[Colorpicker.Flag] = function(Value, Alpha, Saved)
                     Colorpicker:Set(Value, Alpha)
+
+                    if type(Saved) == "table" then
+                        Colorpicker:SetAnimation(Saved.Mode, Saved.Speed, Saved.Color)
+                    elseif Animation.Mode ~= "off" then
+                        Colorpicker:SetAnimation("off")
+                    end
                 end
 
                 return Colorpicker, Items
