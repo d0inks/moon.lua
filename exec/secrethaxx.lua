@@ -178,6 +178,7 @@ do --// UI Source
             Library.Directory = Path
             ConfigsFolder = Library.Directory .. Library.Folders.Configs .. "/"
             MakeFolders()
+            Library.LoadFonts()
         end
 
         local Themes = {
@@ -272,7 +273,7 @@ do --// UI Source
                 return Font.new(getcustomasset(FontPath))
             end
 
-            local LoadFonts = function()
+            Library.LoadFonts = function()
                 MakeFolders()
 
                 rawset(Library, "Font", CustomFont:New("WindowsXPTAHOMA", 400, "Regular", {
@@ -289,7 +290,7 @@ do --// UI Source
             setmetatable(Library, {
                 __index = function(_, Key)
                     if Key == "Font" or Key == "BoldFont" then
-                        LoadFonts()
+                        Library.LoadFonts()
                         return rawget(Library, Key)
                     end
                 end
