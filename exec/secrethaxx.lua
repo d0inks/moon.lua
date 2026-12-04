@@ -370,6 +370,10 @@ do --// UI Source
                         return UserInputService:IsKeyDown(Key)
                     end
 
+                    if Key == Enum.UserInputType.MouseWheel then
+                        return State.Toggled == true
+                    end
+
                     if Key == Enum.UserInputType.MouseButton1 or Key == Enum.UserInputType.MouseButton2 or Key == Enum.UserInputType.MouseButton3 then
                         return UserInputService:IsMouseButtonPressed(Key)
                     end
@@ -2679,12 +2683,22 @@ do --// UI Source
                 end
 
                 local PickConnection
+                local PickWheelConnection
 
-                Items["KeyButton"]:Connect("MouseButton1Click", function()
+                local StopPicking = function()
                     if PickConnection then
                         PickConnection:Disconnect()
                         PickConnection = nil
                     end
+
+                    if PickWheelConnection then
+                        PickWheelConnection:Disconnect()
+                        PickWheelConnection = nil
+                    end
+                end
+
+                Items["KeyButton"]:Connect("MouseButton1Click", function()
+                    StopPicking()
 
                     local PreviousText = Keybind.Value ~= "" and Keybind.Value or "None"
                     local StartedAt = os.clock()
@@ -2693,12 +2707,13 @@ do --// UI Source
                     Items["KeyButton"].Instance.Text = ". . ."
                     Items["KeyButton"]:Tween({TextColor3 = Library.Theme.Text})
 
-                    PickConnection = UserInputService.InputBegan:Connect(function(Input)
+                    local Pick = function(Input)
                         local Kind = Input.UserInputType
                         local Bindable = Kind == Enum.UserInputType.Keyboard
                             or Kind == Enum.UserInputType.MouseButton1
                             or Kind == Enum.UserInputType.MouseButton2
                             or Kind == Enum.UserInputType.MouseButton3
+                            or Kind == Enum.UserInputType.MouseWheel
 
                         if not Bindable then
                             return
@@ -2712,8 +2727,7 @@ do --// UI Source
                             return
                         end
 
-                        PickConnection:Disconnect()
-                        PickConnection = nil
+                        StopPicking()
 
                         if Kind == Enum.UserInputType.Keyboard and Input.KeyCode == Enum.KeyCode.Escape then
                             Keybind.Picking = false
@@ -2725,8 +2739,42 @@ do --// UI Source
                         end
 
                         Items["KeyButton"]:Tween({TextColor3 = Library.Theme["Inactive Text"]})
-                    end)
+                    end
+
+                    PickConnection = UserInputService.InputBegan:Connect(Pick)
+                    PickWheelConnection = UserInputService.InputChanged:Connect(Pick)
                     table.insert(Library.Connections, PickConnection)
+                    table.insert(Library.Connections, PickWheelConnection)
+                end)
+
+                local WheelTick = 0
+
+                Library:Connect(UserInputService.InputChanged, function(Input, GPE)
+                    if Input.UserInputType ~= Enum.UserInputType.MouseWheel or Keybind.Key ~= "Enum.UserInputType.MouseWheel" or Keybind.Picking then
+                        return
+                    end
+
+                    if Data.Toggle and not Data.Toggle.Value then
+                        return
+                    end
+
+                    if UserInputService:GetFocusedTextBox() or (GPE and (Library.WindowOpen or Library.MenuOpen)) then
+                        return
+                    end
+
+                    if Keybind.Mode == "Toggle" then
+                        Keybind:Press()
+                    elseif Keybind.Mode == "Hold" then
+                        WheelTick += 1
+                        local Tick = WheelTick
+                        Keybind:Press(true)
+
+                        task.delay(0.15, function()
+                            if WheelTick == Tick and Keybind.Mode == "Hold" then
+                                Keybind:Press(false)
+                            end
+                        end)
+                    end
                 end)
 
                 Library:Connect(UserInputService.InputBegan, function(Input, GPE)
@@ -2742,7 +2790,10 @@ do --// UI Source
                         return
                     end
 
-                    if not GPE then
+                    local Typing = UserInputService:GetFocusedTextBox() ~= nil
+                    local OverMenu = GPE and (Library.WindowOpen or Library.MenuOpen) and (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.MouseButton2)
+
+                    if not (Typing or OverMenu) then
                         if tostring(Input.KeyCode) == Keybind.Key then
                             if Keybind.Mode == "Toggle" then
                                 Keybind:Press()
@@ -2763,11 +2814,7 @@ do --// UI Source
                     end
                 end)
 
-                Library:Connect(UserInputService.InputEnded, function(Input, GPE)
-                    if GPE then
-                        return
-                    end
-
+                Library:Connect(UserInputService.InputEnded, function(Input)
                     if Keybind.Value == "None" then
                         return
                     end
@@ -4208,6 +4255,8 @@ do --// UI Source
                     Items = { }
                 }
 
+                Library.WindowOpen = true
+
                 local Items = { } do
                     if IsMobile then
                         Library:Create("UIScale", {
@@ -4424,6 +4473,7 @@ do --// UI Source
                     Debounce = true
 
                     Window.IsOpen = Bool
+                    Library.WindowOpen = Bool
                     Items["MainFrame"]:FadeDescendants(Bool, function()
                         Debounce = false
                     end)
