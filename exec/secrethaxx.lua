@@ -210,20 +210,39 @@ do --// UI Source
                     else
                         local Body
 
-                        local Success, Result = pcall(game.HttpGet, game, Data.Url)
-                        if Success and type(Result) == "string" and #Result >= 1024 then
-                            Body = Result
-                        end
+                        pcall(function()
+                            local Parent = string.match(Library.Directory, "^(.*)/[^/]+$") or ""
+                            for _, Path in listfiles(Parent) do
+                                local Copy = Path .. Library.Folders.Assets .. "/" .. Data.Id .. ".ttf"
+                                if not Body and isfile(Copy) then
+                                    local Content = readfile(Copy)
+                                    if #Content >= 1024 then
+                                        Body = Content
+                                    end
+                                end
+                            end
+                        end)
 
-                        if not Body then
-                            local Request = request or http_request or (syn and syn.request) or (http and http.request)
+                        local Request = request or http_request or (syn and syn.request) or (http and http.request)
 
-                            if Request then
+                        for Attempt = 1, 3 do
+                            if Body then
+                                break
+                            end
+
+                            local Success, Result = pcall(game.HttpGet, game, Data.Url)
+                            if Success and type(Result) == "string" and #Result >= 1024 then
+                                Body = Result
+                            elseif Request then
                                 local Ok, Response = pcall(Request, { Url = Data.Url, Method = "GET" })
 
                                 if Ok and type(Response) == "table" and type(Response.Body) == "string" and #Response.Body >= 1024 then
                                     Body = Response.Body
                                 end
+                            end
+
+                            if not Body and Attempt < 3 then
+                                task.wait(1)
                             end
                         end
 
@@ -821,21 +840,27 @@ do --// UI Source
         Library.LoadConfig = function(Self, Config)
             local Decoded = HttpService:JSONDecode(Config)
 
-            local Success, Result = Library:SafeCall(function()
-                for Index, Value in Decoded do
-                    local SetFunction = Library.SetFlags[Index]
+            local Success, Result = true, nil
 
-                    if SetFunction then
-                        if type(Value) == "table" and Value.Key then
-                            SetFunction(Value)
-                        elseif type(Value) == "table" and Value.Color then
-                            SetFunction(Value.Color, Value.Alpha, Value.Animation)
-                        else
-                            SetFunction(Value)
-                        end
+            for Index, Value in Decoded do
+                local SetFunction = Library.SetFlags[Index]
+
+                if SetFunction then
+                    local Ok, Error
+
+                    if type(Value) == "table" and Value.Key then
+                        Ok, Error = Library:SafeCall(SetFunction, Value)
+                    elseif type(Value) == "table" and Value.Color then
+                        Ok, Error = Library:SafeCall(SetFunction, Value.Color, Value.Alpha, Value.Animation)
+                    else
+                        Ok, Error = Library:SafeCall(SetFunction, Value)
+                    end
+
+                    if not Ok and Success then
+                        Success, Result = false, Index .. ": " .. tostring(Error)
                     end
                 end
-            end)
+            end
 
             return Success, Result
         end
@@ -6388,7 +6413,7 @@ do --// UI Source
 
                 function Textbox:Set(Value)
                     if Textbox.Numeric then
-                        if (not tonumber(Value)) and string.len(tostring(Value)) > 0 then
+                        if (not tonumber(Value)) and #tostring(Value) > 0 then
                             Value = Textbox.Value
                         end
                     end
