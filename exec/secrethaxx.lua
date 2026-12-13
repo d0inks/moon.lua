@@ -256,6 +256,12 @@ do --// UI Source
                     end
                 end
 
+                local AssetOk, FontAsset = pcall(getcustomasset, FontFile)
+                if not AssetOk or not FontAsset then
+                    warn("could not load font " .. Name .. ", using Code instead")
+                    return Font.fromEnum(Enum.Font.Code)
+                end
+
                 local FontData = {
                     name = Name,
                     faces = {
@@ -263,14 +269,21 @@ do --// UI Source
                             name = Name,
                             weight = Weight,
                             style = Style,
-                            assetId = getcustomasset(FontFile)
+                            assetId = FontAsset
                         }
                     }
                 }
 
                 local FontPath = Folder .. Name .. ".font"
                 writefile(FontPath, HttpService:JSONEncode(FontData))
-                return Font.new(getcustomasset(FontPath))
+                local FaceOk, Face = pcall(function()
+                    return Font.new(getcustomasset(FontPath))
+                end)
+                if not FaceOk or not Face then
+                    warn("could not load font " .. Name .. ", using Code instead")
+                    return Font.fromEnum(Enum.Font.Code)
+                end
+                return Face
             end
 
             Library.LoadFonts = function()
