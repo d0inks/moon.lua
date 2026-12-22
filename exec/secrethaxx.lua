@@ -203,7 +203,8 @@ do --// UI Source
         local CustomFont = { } do
             function CustomFont:New(Name, Weight, Style, Data)
                 local Folder = Library.Directory .. Library.Folders.Assets .. "/"
-                local FontFile = Folder .. Data.Id .. ".ttf"
+                local Unique = (Library.Directory:gsub("[^%w]+", "_")) .. "_" .. Data.Id
+                local FontFile = Folder .. Unique .. ".ttf"
 
                 if not isfile(FontFile) or #readfile(FontFile) < 1024 then
                     if isfile(Data.Id) then
@@ -274,7 +275,7 @@ do --// UI Source
                     }
                 }
 
-                local FontPath = Folder .. Name .. ".font"
+                local FontPath = Folder .. Unique .. ".font"
                 writefile(FontPath, HttpService:JSONEncode(FontData))
                 local FaceOk, Face = pcall(function()
                     return Font.new(getcustomasset(FontPath))
@@ -453,6 +454,122 @@ do --// UI Source
 
             table.insert(Library.Connections, Connection)
             return Connection
+        end
+
+        do
+            local Watched = { }
+            local Roots = { }
+            local Applying = false
+            local UserId = tostring(LocalPlayer.UserId)
+
+            local NamePattern = function(Name)
+                local Pattern = Name:gsub("%p", "%%%0")
+
+                if Name:find("^[%w_]") then
+                    Pattern = "%f[%w_]" .. Pattern
+                end
+
+                if Name:find("[%w_]$") then
+                    Pattern = Pattern .. "%f[^%w_]"
+                end
+
+                return Pattern
+            end
+
+            local Hide = function(Property, Value)
+                if Property == "Image" then
+                    return (Value:gsub("%d+", {[UserId] = "1"}))
+                end
+
+                for _, Name in {LocalPlayer.Name, LocalPlayer.DisplayName} do
+                    if Value:find(Name, 1, true) then
+                        Value = Value:gsub(NamePattern(Name), "Me")
+                    end
+                end
+
+                return Value
+            end
+
+            local Apply = function(Object, Data)
+                if Applying then
+                    return
+                end
+
+                local Value = Object[Data.Property]
+                local Hidden = Hide(Data.Property, Value)
+
+                if Hidden ~= Value then
+                    Data.Original, Data.Hidden = Value, Hidden
+                    Applying = true
+                    pcall(function()
+                        Object[Data.Property] = Hidden
+                    end)
+                    Applying = false
+                end
+            end
+
+            local Watch = function(Object)
+                local Property = (Object:IsA("TextLabel") or Object:IsA("TextButton")) and "Text" or (Object:IsA("ImageLabel") or Object:IsA("ImageButton")) and "Image"
+
+                if not Property or Watched[Object] then
+                    return
+                end
+
+                local Data = {Property = Property}
+                Watched[Object] = Data
+                Data.Connection = Object:GetPropertyChangedSignal(Property):Connect(function()
+                    Apply(Object, Data)
+                end)
+                Apply(Object, Data)
+            end
+
+            local Release = function(Object)
+                local Data = Watched[Object]
+
+                if not Data then
+                    return
+                end
+
+                Watched[Object] = nil
+                Data.Connection:Disconnect()
+
+                if Data.Hidden and Object[Data.Property] == Data.Hidden then
+                    pcall(function()
+                        Object[Data.Property] = Data.Original
+                    end)
+                end
+            end
+
+            local Stop = function()
+                for _, Connection in Roots do
+                    Connection:Disconnect()
+                end
+
+                table.clear(Roots)
+
+                for Object in table.clone(Watched) do
+                    Release(Object)
+                end
+            end
+
+            Library.SetAnonymous = function(Self, Value)
+                Stop()
+
+                if not Value then
+                    return
+                end
+
+                for _, Root in {game:GetService("CoreGui"), LocalPlayer:WaitForChild("PlayerGui")} do
+                    table.insert(Roots, Root.DescendantAdded:Connect(Watch))
+                    table.insert(Roots, Root.DescendantRemoving:Connect(Release))
+
+                    for _, Object in Root:GetDescendants() do
+                        Watch(Object)
+                    end
+                end
+            end
+
+            table.insert(Library.Connections, {Disconnect = Stop})
         end
 
         Library.Tween = function(Self, Properties, Info, IsRawItem)
@@ -7313,6 +7430,15 @@ do --// UI Source
                             Default = true,
                             Callback = function(Value)
                                 Library.CursorEnabled = Value
+                            end
+                        })
+
+                        OtherSection:Toggle({
+                            Name = "anonymous mode",
+                            Flag = "anonymousmode",
+                            Default = false,
+                            Callback = function(Value)
+                                Library:SetAnonymous(Value)
                             end
                         })
 
